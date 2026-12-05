@@ -1,8 +1,10 @@
+<script>
+  import Header from "./Header.svelte";
+</script>
+
 <!-- Läge 3: result -->
 <main class="view">
-  <header class="header">
-    <h1 class="logo">Logotype</h1>
-  </header>
+  <Header />
 
   <section class="results">
     <!-- correctedText -->
@@ -43,8 +45,9 @@
 
     <!-- Bara om ljudet var en inspelning -->
     <div class="audio-file">
-      <span class="audio-meta">&lt;namn på ljudfil&gt; : &lt;tidslängd&gt;</span
-      >
+      <span class="audio-meta">
+        &lt;namn på ljudfil&gt; : &lt;tidslängd&gt;
+      </span>
       <button type="button">Ladda ner</button>
     </div>
 
