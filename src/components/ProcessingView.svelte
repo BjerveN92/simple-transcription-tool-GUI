@@ -1,5 +1,6 @@
 <script>
   import Header from "./Header.svelte";
+  import SoundWave from "./SoundWave.svelte";
 </script>
 
 <!-- Läge 2: processing -->
@@ -7,8 +8,10 @@
   <Header />
 
   <section class="status">
-    <!-- Ersätts senare av en CSS-keyframes-animation -->
-    <h1>Transkriberar…</h1>
+    <!-- <h1 data-text="Transkriberar…">
+      <span>Transkriberar…</span>
+    </h1> -->
+    <SoundWave />
 
     <!-- Senare: <time class="timer">00:00</time> och <button>Avbryt</button> -->
   </section>
@@ -33,10 +36,5 @@
     align-items: center;
     justify-content: center;
     gap: 1rem;
-  }
-
-  h1 {
-    margin: 0;
-    font-size: 3rem;
   }
 </style>

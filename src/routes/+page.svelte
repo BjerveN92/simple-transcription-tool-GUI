@@ -5,12 +5,13 @@
 </script>
 
 <!-- INPUT_VIEW - where the user can input the audio file for transcription. -->
-<InputView />
+<!-- <InputView /> -->
 
 <!-- PROCESSING_VIEW - with a loading-bar meanwhile transcription is Processing. -->
-<!-- <ProcessingView /> -->
+<ProcessingView />
 
 <!-- RESULT_VIEW  - where the transcription result is displayed. -->
+
 <!-- <ResultView /> -->
 
 <style>

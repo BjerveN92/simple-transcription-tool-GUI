@@ -1,5 +1,5 @@
 <header class="header">
-  <h1 class="logo">Transcription Tool</h1>
+  <img src="/src\components\logotyp_1.svg" alt="Logotyp" class="logo" />
 </header>
 
 <style>
@@ -9,6 +9,7 @@
     font-family: "BespokeStencil-BoldItalic";
   }
   .logo {
-    font-size: 3rem;
+    height: 9rem;
+    width: auto;
   }
 </style>
