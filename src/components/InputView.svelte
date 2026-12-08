@@ -1,8 +1,10 @@
+<script>
+  import Header from "./Header.svelte";
+</script>
+
 <!-- Läge 1: idle / recording / paused / ready -->
 <main class="view">
-  <header class="header">
-    <h1 class="logo">Logotype</h1>
-  </header>
+  <Header />
 
   <section class="sources">
     <!-- Uppladdning: label + dold input = klick öppnar filväljaren utan JS -->
