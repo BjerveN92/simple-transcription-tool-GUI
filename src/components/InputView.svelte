@@ -1,5 +1,8 @@
-<script>
+<script lang="ts">
   import Header from "./Header.svelte";
+
+  let { onTranscribe }: { onTranscribe: (file: File) => void } = $props();
+  let file = $state<File | null>(null);
 </script>
 
 <!-- Läge 1: idle / recording / paused / ready -->
@@ -13,6 +16,7 @@
         type="file"
         accept=".mp3,.wav,.m4a,.ogg,.opus,.flac,.webm"
         hidden
+        onchange={(e) => (file = e.currentTarget.files?.[0] ?? null)}
       />
       <p>Drag-and-drop eller klicka för att ladda upp</p>
       <small>mp3, wav, m4a, ogg, opus, flac, webm</small>
@@ -39,7 +43,14 @@
     </div>
   </section>
 
-  <button type="button" class="transcribe" disabled>Transkribera</button>
+  <button
+    type="button"
+    class="transcribe"
+    disabled={!file}
+    onclick={() => file && onTranscribe(file)}
+  >
+    Transkribera
+  </button>
 </main>
 
 <style>

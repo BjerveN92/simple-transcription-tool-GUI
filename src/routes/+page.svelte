@@ -2,17 +2,31 @@
   import InputView from "../components/InputView.svelte";
   import ProcessingView from "../components/ProcessingView.svelte";
   import ResultView from "../components/ResultView.svelte";
+  import { transcribe, type TranscriptAnalysis } from "./api";
+
+  type View = "input" | "processing" | "result";
+  let view = $state<View>("input");
+  let result = $state<TranscriptAnalysis | null>(null);
+
+  async function startTranscribe(file: File) {
+    view = "processing";
+    try {
+      result = await transcribe(file);
+      view = "result";
+    } catch (err) {
+      console.error(err);
+      view = "input";
+    }
+  }
 </script>
 
-<!-- INPUT_VIEW - where the user can input the audio file for transcription. -->
-<InputView />
-
-<!-- PROCESSING_VIEW - with a loading-bar meanwhile transcription is Processing. -->
-<!-- <ProcessingView /> -->
-
-<!-- RESULT_VIEW  - where the transcription result is displayed. -->
-
-<!-- <ResultView /> -->
+{#if view === "input"}
+  <InputView onTranscribe={startTranscribe} />
+{:else if view === "processing"}
+  <ProcessingView />
+{:else}
+  <ResultView />
+{/if}
 
 <style>
 </style>
