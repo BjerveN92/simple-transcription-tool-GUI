@@ -24,8 +24,8 @@
   <InputView onTranscribe={startTranscribe} />
 {:else if view === "processing"}
   <ProcessingView />
-{:else}
-  <ResultView />
+{:else if result}
+  <ResultView {result} />
 {/if}
 
 <style>

@@ -1,5 +1,8 @@
-<script>
+<script lang="ts">
   import Header from "./Header.svelte";
+  import type { TranscriptAnalysis } from "../routes/api";
+
+  let { result }: { result: TranscriptAnalysis } = $props();
 </script>
 
 <!-- Läge 3: result -->
@@ -10,7 +13,7 @@
     <!-- correctedText -->
     <article class="end-result">
       <h2>End result</h2>
-      <p class="corrected-text">– Talare 1 … – Talare 2 …</p>
+      <p class="corrected-text">{result.correctedText}</p>
     </article>
 
     <aside class="side">
@@ -18,8 +21,9 @@
       <section class="points">
         <h2>Punkter</h2>
         <ul>
-          <li>Punkt 1</li>
-          <li>Punkt 2</li>
+          {#each result.summary as point}
+            <li>{point}</li>
+          {/each}
         </ul>
       </section>
 
@@ -27,7 +31,9 @@
       <section class="actions">
         <h2>Åtgärder</h2>
         <ul>
-          <li>Åtgärd 1</li>
+          {#each result.actionItems as item}
+            <li>{item}</li>
+          {/each}
         </ul>
       </section>
     </aside>
