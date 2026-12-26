@@ -1,5 +1,9 @@
+<script lang="ts">
+  import logo from "./logotyp_1.svg";
+</script>
+
 <header class="header">
-  <img src="/src\components\logotyp_1.svg" alt="Logotyp" class="logo" />
+  <img src={logo} alt="Logotyp" class="logo" />
 </header>
 
 <style>

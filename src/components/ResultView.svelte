@@ -1,8 +1,14 @@
 <script lang="ts">
   import Header from "./Header.svelte";
   import type { TranscriptAnalysis } from "../routes/api";
+  import { session, discard, download, formatDuration } from "../lib/session.svelte";
 
-  let { result }: { result: TranscriptAnalysis } = $props();
+  let { result, onNewTranscription }: { result: TranscriptAnalysis; onNewTranscription: () => void } = $props();
+
+  async function newTranscription() {
+    await discard();
+    onNewTranscription();
+  }
 </script>
 
 <!-- Läge 3: result -->
@@ -50,14 +56,16 @@
     </div>
 
     <!-- Bara om ljudet var en inspelning -->
-    <div class="audio-file">
-      <span class="audio-meta">
-        &lt;namn på ljudfil&gt; : &lt;tidslängd&gt;
-      </span>
-      <button type="button">Ladda ner</button>
-    </div>
+    {#if session.audio?.kind === "recording"}
+      <div class="audio-file">
+        <span class="audio-meta">
+          {session.audio.file.name} : {formatDuration(session.audio.durationMs)}
+        </span>
+        <button type="button" disabled={session.busy} onclick={() => download()}>Ladda ner</button>
+      </div>
+    {/if}
 
-    <button type="button" class="new">Ny transkribering</button>
+    <button type="button" class="new" disabled={session.busy} onclick={newTranscription}>Ny transkribering</button>
   </footer>
 </main>
 
