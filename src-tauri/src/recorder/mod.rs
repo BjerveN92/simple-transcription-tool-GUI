@@ -29,6 +29,8 @@ pub(crate) struct StopInfo {
     // Används för mixning till Opus i ett senare steg.
     #[allow(dead_code)]
     pub mic_path: PathBuf,
+    #[allow(dead_code)]
+    pub loop_path: PathBuf,
     pub duration_ms: u64,
 }
 
@@ -65,12 +67,13 @@ pub fn start_recording(app: AppHandle, state: State<RecorderState>) -> Result<()
 
     std::fs::create_dir_all(temp_dir()).map_err(|e| e.to_string())?;
     let mic_path = temp_dir().join("mic.wav");
+    let loop_path = temp_dir().join("loop.wav");
 
     let (cmd_tx, cmd_rx) = mpsc::channel();
     let (ack_tx, ack_rx) = mpsc::channel();
 
     let join = std::thread::spawn(move || {
-        capture::run(app, mic_path, cmd_rx, ack_tx);
+        capture::run(app, mic_path, loop_path, cmd_rx, ack_tx);
     });
 
     match ack_rx.recv() {

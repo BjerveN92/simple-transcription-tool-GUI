@@ -1,5 +1,5 @@
-//! Ljudtråden: öppnar mikrofonströmmen, skriver WAV och rapporterar nivåer.
-//! Loopback (systemljud) läggs till i nästa steg.
+//! Ljudtråden: öppnar mikrofon- och loopback-strömmar, skriver WAV och
+//! rapporterar nivåer. Mixning till Opus sker i ett senare steg.
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -15,33 +15,54 @@ use tauri::{AppHandle, Emitter};
 use super::{ControlCmd, StopInfo};
 
 type Writer = Arc<Mutex<Option<hound::WavWriter<BufWriter<File>>>>>;
-type MicSetup = (
-    cpal::Stream,
-    Writer,
-    Arc<AtomicU64>,
-    u32,
-    Arc<AtomicU32>,
-    Arc<AtomicBool>,
-);
 
-/// Körs i en egen tråd. Skickar `Ok(())` på `ack` när strömmen är igång, annars `Err`.
+struct Setup {
+    mic_stream: cpal::Stream,
+    loop_stream: cpal::Stream,
+    silent_stream: cpal::Stream,
+    mic_writer: Writer,
+    loop_writer: Writer,
+    mic_frames: Arc<AtomicU64>,
+    mic_rate: u32,
+    mic_level: Arc<AtomicU32>,
+    loop_level: Arc<AtomicU32>,
+    paused: Arc<AtomicBool>,
+}
+
+/// Körs i en egen tråd. Skickar `Ok(())` på `ack` när strömmarna är igång, annars `Err`.
 pub(crate) fn run(
     app: AppHandle,
     mic_path: PathBuf,
+    loop_path: PathBuf,
     cmd_rx: Receiver<ControlCmd>,
     ack: Sender<Result<(), String>>,
 ) {
-    let (mic_stream, mic_writer, mic_frames, mic_rate, mic_level, paused) =
-        match setup_mic(&mic_path) {
-            Ok(v) => v,
-            Err(e) => {
-                let _ = ack.send(Err(e));
-                return;
-            }
-        };
+    let setup = match setup_streams(&mic_path, &loop_path) {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = ack.send(Err(e));
+            return;
+        }
+    };
+    let Setup {
+        mic_stream,
+        loop_stream,
+        silent_stream,
+        mic_writer,
+        loop_writer,
+        mic_frames,
+        mic_rate,
+        mic_level,
+        loop_level,
+        paused,
+    } = setup;
 
-    if let Err(e) = mic_stream.play() {
-        let _ = ack.send(Err(format!("kunde inte starta mikrofonströmmen: {e}")));
+    let started = mic_stream
+        .play()
+        .and_then(|_| loop_stream.play())
+        .and_then(|_| silent_stream.play());
+    if let Err(e) = started {
+        let _ = ack.send(Err(format!("kunde inte starta ljudströmmarna: {e}")));
         return;
     }
 
@@ -56,18 +77,26 @@ pub(crate) fn run(
             Ok(ControlCmd::Resume) => paused.store(false, Ordering::Relaxed),
             Ok(ControlCmd::Stop(reply)) => {
                 drop(mic_stream);
+                drop(loop_stream);
+                drop(silent_stream);
                 finalize_writer(&mic_writer);
+                finalize_writer(&loop_writer);
                 let duration_ms = mic_frames.load(Ordering::Relaxed) * 1000 / mic_rate.max(1) as u64;
                 let _ = reply.send(Ok(StopInfo {
                     mic_path,
+                    loop_path,
                     duration_ms,
                 }));
                 return;
             }
             Ok(ControlCmd::Discard) => {
                 drop(mic_stream);
+                drop(loop_stream);
+                drop(silent_stream);
                 finalize_writer(&mic_writer);
+                finalize_writer(&loop_writer);
                 let _ = std::fs::remove_file(&mic_path);
+                let _ = std::fs::remove_file(&loop_path);
                 return;
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -77,14 +106,17 @@ pub(crate) fn run(
         let level = if paused.load(Ordering::Relaxed) {
             0.0
         } else {
-            f32::from_bits(mic_level.load(Ordering::Relaxed))
+            let mic = f32::from_bits(mic_level.load(Ordering::Relaxed));
+            let loopb = f32::from_bits(loop_level.load(Ordering::Relaxed));
+            mic.max(loopb)
         };
         let _ = app.emit("audio-level", level);
     }
 }
 
-fn setup_mic(mic_path: &PathBuf) -> Result<MicSetup, String> {
+fn setup_streams(mic_path: &PathBuf, loop_path: &PathBuf) -> Result<Setup, String> {
     let host = cpal::default_host();
+
     let mic_device = host
         .default_input_device()
         .ok_or_else(|| "ingen mikrofon hittades".to_string())?;
@@ -92,43 +124,97 @@ fn setup_mic(mic_path: &PathBuf) -> Result<MicSetup, String> {
         .default_input_config()
         .map_err(|e| format!("kunde inte läsa mikrofonens format: {e}"))?;
 
+    // Loopback: default UTgångsenhet öppnad som INgångsström. cpal lägger på
+    // AUDCLNT_STREAMFLAGS_LOOPBACK automatiskt när enheten är en utgång.
+    let loop_device = host
+        .default_output_device()
+        .ok_or_else(|| "ingen ljudutgång hittades".to_string())?;
+    let loop_config = loop_device
+        .default_output_config()
+        .map_err(|e| format!("kunde inte läsa utgångens format: {e}"))?;
+
     let mic_spec = hound::WavSpec {
         channels: mic_config.channels(),
         sample_rate: mic_config.sample_rate(),
         bits_per_sample: 16,
         sample_format: hound::SampleFormat::Int,
     };
+    let loop_spec = hound::WavSpec {
+        channels: loop_config.channels(),
+        sample_rate: loop_config.sample_rate(),
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+
     let mic_writer: Writer = Arc::new(Mutex::new(Some(
         hound::WavWriter::create(mic_path, mic_spec).map_err(|e| e.to_string())?,
+    )));
+    let loop_writer: Writer = Arc::new(Mutex::new(Some(
+        hound::WavWriter::create(loop_path, loop_spec).map_err(|e| e.to_string())?,
     )));
 
     let paused = Arc::new(AtomicBool::new(false));
     let mic_level = Arc::new(AtomicU32::new(0));
+    let loop_level = Arc::new(AtomicU32::new(0));
     let mic_frames = Arc::new(AtomicU64::new(0));
+
     let mic_cfg: cpal::StreamConfig = mic_config.config();
     let mic_rate = mic_cfg.sample_rate;
-
     let mic_stream = build_wav_input_stream(
         &mic_device,
-        &mic_cfg,
+        mic_cfg,
         mic_config.sample_format(),
         mic_writer.clone(),
         mic_level.clone(),
-        mic_frames.clone(),
+        Some(mic_frames.clone()),
         paused.clone(),
     )?;
 
-    Ok((mic_stream, mic_writer, mic_frames, mic_rate, mic_level, paused))
+    let loop_cfg: cpal::StreamConfig = loop_config.config();
+    let loop_stream = build_wav_input_stream(
+        &loop_device,
+        loop_cfg,
+        loop_config.sample_format(),
+        loop_writer.clone(),
+        loop_level.clone(),
+        None,
+        paused.clone(),
+    )?;
+
+    // Tyst utström: håller WASAPI-loopbacken igång under tysta perioder.
+    // Buffern är förifylld med nollor, så callbacken behöver inte skriva något.
+    let silent_stream = loop_device
+        .build_output_stream_raw(
+            loop_cfg,
+            loop_config.sample_format(),
+            |_data, _info| {},
+            |e| eprintln!("ljudström-fel (tyst utström): {e}"),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+
+    Ok(Setup {
+        mic_stream,
+        loop_stream,
+        silent_stream,
+        mic_writer,
+        loop_writer,
+        mic_frames,
+        mic_rate,
+        mic_level,
+        loop_level,
+        paused,
+    })
 }
 
 /// Väljer rätt generisk ström-byggare för enhetens sampleformat.
 fn build_wav_input_stream(
     device: &cpal::Device,
-    config: &cpal::StreamConfig,
+    config: cpal::StreamConfig,
     format: cpal::SampleFormat,
     writer: Writer,
     level: Arc<AtomicU32>,
-    frames: Arc<AtomicU64>,
+    frames: Option<Arc<AtomicU64>>,
     paused: Arc<AtomicBool>,
 ) -> Result<cpal::Stream, String> {
     match format {
@@ -147,10 +233,10 @@ fn build_wav_input_stream(
 
 fn build_typed_input_stream<T>(
     device: &cpal::Device,
-    config: &cpal::StreamConfig,
+    config: cpal::StreamConfig,
     writer: Writer,
     level: Arc<AtomicU32>,
-    frames: Arc<AtomicU64>,
+    frames: Option<Arc<AtomicU64>>,
     paused: Arc<AtomicBool>,
 ) -> Result<cpal::Stream, String>
 where
@@ -161,7 +247,7 @@ where
     let channels = config.channels.max(1) as usize;
     device
         .build_input_stream(
-            *config,
+            config,
             move |data: &[T], _: &cpal::InputCallbackInfo| {
                 if paused.load(Ordering::Relaxed) {
                     return;
@@ -181,9 +267,12 @@ where
                 // Roten ur RMS, och en gång till, ger tydligare utslag i stapeldiagrammet.
                 let rms = (sum_sq / data.len().max(1) as f32).sqrt();
                 level.store(rms.sqrt().min(1.0).to_bits(), Ordering::Relaxed);
-                frames.fetch_add((data.len() / channels) as u64, Ordering::Relaxed);
+
+                if let Some(f) = &frames {
+                    f.fetch_add((data.len() / channels) as u64, Ordering::Relaxed);
+                }
             },
-            move |e| eprintln!("ljudström-fel (mikrofon): {e}"),
+            move |e| eprintln!("ljudström-fel: {e}"),
             None,
         )
         .map_err(|e| e.to_string())
