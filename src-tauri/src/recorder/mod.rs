@@ -1,13 +1,13 @@
 //! Inspelningskommandon: mikrofon + systemljud (loopback), mixning till Opus.
-//! Byggs ut stegvis (se byggspecen). Steg 2: mikrofon, paus och stop
-//! (ingen loopback eller mixning till Opus än).
 
 mod capture;
+mod mix;
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Sender};
 use std::sync::Mutex;
 use std::thread::JoinHandle;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, State};
 
@@ -26,10 +26,7 @@ pub(crate) enum ControlCmd {
 }
 
 pub(crate) struct StopInfo {
-    // Används för mixning till Opus i ett senare steg.
-    #[allow(dead_code)]
     pub mic_path: PathBuf,
-    #[allow(dead_code)]
     pub loop_path: PathBuf,
     pub duration_ms: u64,
 }
@@ -39,9 +36,14 @@ struct ActiveRecording {
     join: JoinHandle<()>,
 }
 
+struct FinishedRecording {
+    opus_path: PathBuf,
+}
+
 #[derive(Default)]
 struct Inner {
     active: Option<ActiveRecording>,
+    finished: Option<FinishedRecording>,
 }
 
 #[derive(Default)]
@@ -49,6 +51,13 @@ pub struct RecorderState(Mutex<Inner>);
 
 fn temp_dir() -> PathBuf {
     std::env::temp_dir().join("simple-transcription-tool")
+}
+
+fn now_epoch_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// Rensar temp-katalogen. Körs vid appstart.
@@ -64,6 +73,7 @@ pub fn start_recording(app: AppHandle, state: State<RecorderState>) -> Result<()
     if inner.active.is_some() {
         return Err("En inspelning pågår redan".into());
     }
+    inner.finished = None;
 
     std::fs::create_dir_all(temp_dir()).map_err(|e| e.to_string())?;
     let mic_path = temp_dir().join("mic.wav");
@@ -138,20 +148,49 @@ pub async fn stop_recording(state: State<'_, RecorderState>) -> Result<Recording
         .map_err(|_| "ljudtråden svarade inte".to_string())??;
     let _ = active.join.join();
 
-    // Mixning till Opus läggs till i ett senare steg; mic.wav finns kvar i temp-katalogen.
-    Ok(RecordingInfo {
-        name: "mic.wav".to_string(),
+    let name = format!("inspelning-{}.opus", now_epoch_secs());
+    let out_path = temp_dir().join(&name);
+
+    let mix_result = {
+        let mic_path = stop_info.mic_path.clone();
+        let loop_path = stop_info.loop_path.clone();
+        let out_path = out_path.clone();
+        tauri::async_runtime::spawn_blocking(move || mix::mix(&mic_path, &loop_path, &out_path))
+            .await
+            .map_err(|e| e.to_string())?
+    };
+    mix_result?;
+
+    let info = RecordingInfo {
+        name,
         duration_ms: stop_info.duration_ms,
-    })
+    };
+
+    let mut inner = state.0.lock().map_err(|_| "internt låsfel".to_string())?;
+    inner.finished = Some(FinishedRecording { opus_path: out_path });
+
+    Ok(info)
 }
 
 #[tauri::command]
-pub fn read_recording(_state: State<RecorderState>) -> Result<tauri::ipc::Response, String> {
-    Ok(tauri::ipc::Response::new(Vec::<u8>::new()))
+pub fn read_recording(state: State<RecorderState>) -> Result<tauri::ipc::Response, String> {
+    let inner = state.0.lock().map_err(|_| "internt låsfel".to_string())?;
+    let finished = inner
+        .finished
+        .as_ref()
+        .ok_or_else(|| "ingen inspelning är klar".to_string())?;
+    let bytes = std::fs::read(&finished.opus_path).map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]
-pub fn save_recording(_dest: String, _state: State<RecorderState>) -> Result<(), String> {
+pub fn save_recording(dest: String, state: State<RecorderState>) -> Result<(), String> {
+    let inner = state.0.lock().map_err(|_| "internt låsfel".to_string())?;
+    let finished = inner
+        .finished
+        .as_ref()
+        .ok_or_else(|| "ingen inspelning är klar".to_string())?;
+    std::fs::copy(&finished.opus_path, &dest).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -161,6 +200,9 @@ pub fn discard_recording(state: State<RecorderState>) -> Result<(), String> {
     if let Some(active) = inner.active.take() {
         let _ = active.cmd_tx.send(ControlCmd::Discard);
         let _ = active.join.join();
+    }
+    if let Some(finished) = inner.finished.take() {
+        let _ = std::fs::remove_file(&finished.opus_path);
     }
     Ok(())
 }
