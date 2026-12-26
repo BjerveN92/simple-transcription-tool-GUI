@@ -3,6 +3,7 @@
   import ProcessingView from "../components/ProcessingView.svelte";
   import ResultView from "../components/ResultView.svelte";
   import { transcribe, type TranscriptAnalysis } from "./api";
+  import { session } from "../lib/session.svelte";
 
   type View = "input" | "processing" | "result";
   let view = $state<View>("input");
@@ -14,9 +15,15 @@
       result = await transcribe(file);
       view = "result";
     } catch (err) {
-      console.error(err);
+      // Ljudet ligger kvar i session.audio - användaren kan försöka igen.
+      session.error = err instanceof Error ? err.message : String(err);
       view = "input";
     }
+  }
+
+  function newTranscription() {
+    result = null;
+    view = "input";
   }
 </script>
 
@@ -25,7 +32,7 @@
 {:else if view === "processing"}
   <ProcessingView />
 {:else if result}
-  <ResultView {result} />
+  <ResultView {result} onNewTranscription={newTranscription} />
 {/if}
 
 <style>

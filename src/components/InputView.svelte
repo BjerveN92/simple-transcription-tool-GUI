@@ -1,8 +1,8 @@
 <script lang="ts">
   import Header from "./Header.svelte";
+  import { session, start, togglePause, stop, pickFile, discard, download, formatDuration } from "../lib/session.svelte";
 
   let { onTranscribe }: { onTranscribe: (file: File) => void } = $props();
-  let file = $state<File | null>(null);
 </script>
 
 <!-- Läge 1: idle / recording / paused / ready -->
@@ -16,7 +16,12 @@
         type="file"
         accept=".mp3,.wav,.m4a,.ogg,.opus,.flac,.webm"
         hidden
-        onchange={(e) => (file = e.currentTarget.files?.[0] ?? null)}
+        disabled={session.phase !== "idle" || session.busy}
+        onchange={(e) => {
+          const file = e.currentTarget.files?.[0];
+          if (file) pickFile(file);
+          e.currentTarget.value = "";
+        }}
       />
       <p>Drag-and-drop eller klicka för att ladda upp</p>
       <small>mp3, wav, m4a, ogg, opus, flac, webm</small>
@@ -27,27 +32,53 @@
       <canvas class="visualizer"></canvas>
       <time class="timer">00:00:00</time>
       <div class="controls">
-        <button type="button">Spela in</button>
-        <button type="button" disabled>Pausa</button>
-        <button type="button" disabled>Stop</button>
+        <button
+          type="button"
+          disabled={session.phase !== "idle" || session.busy}
+          onclick={() => start()}
+        >
+          Spela in
+        </button>
+        <button
+          type="button"
+          disabled={(session.phase !== "recording" && session.phase !== "paused") || session.busy}
+          onclick={() => togglePause()}
+        >
+          {session.phase === "paused" ? "Återuppta" : "Pausa"}
+        </button>
+        <button
+          type="button"
+          disabled={(session.phase !== "recording" && session.phase !== "paused") || session.busy}
+          onclick={() => stop()}
+        >
+          Stop
+        </button>
       </div>
     </div>
   </section>
 
   <!-- Visas i ready: ett ljud åt gången (inspelning ELLER uppladdning) -->
-  <section class="audio-file">
-    <span class="audio-meta">&lt;namn på ljudfil&gt; : &lt;tidslängd&gt;</span>
-    <div class="audio-actions">
-      <button type="button">Ladda ner</button>
-      <button type="button" aria-label="Ta bort ljud">✕</button>
-    </div>
-  </section>
+  {#if session.phase === "ready" && session.audio}
+    <section class="audio-file">
+      <span class="audio-meta">{session.audio.file.name} : {formatDuration(session.audio.durationMs)}</span>
+      <div class="audio-actions">
+        {#if session.audio.kind === "recording"}
+          <button type="button" disabled={session.busy} onclick={() => download()}>Ladda ner</button>
+        {/if}
+        <button type="button" aria-label="Ta bort ljud" disabled={session.busy} onclick={() => discard()}>✕</button>
+      </div>
+    </section>
+  {/if}
+
+  {#if session.error}
+    <p class="error">{session.error}</p>
+  {/if}
 
   <button
     type="button"
     class="transcribe"
-    disabled={!file}
-    onclick={() => file && onTranscribe(file)}
+    disabled={session.phase !== "ready" || !session.audio || session.busy}
+    onclick={() => session.audio && onTranscribe(session.audio.file)}
   >
     Transkribera
   </button>
@@ -118,6 +149,10 @@
   .audio-actions {
     display: flex;
     gap: 0.5rem;
+  }
+
+  .error {
+    color: #c0392b;
   }
 
   .transcribe {

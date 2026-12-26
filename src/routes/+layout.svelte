@@ -1,7 +1,13 @@
 <script>
+  import { onMount } from "svelte";
   import "../global-layout.css";
+  import { initSession } from "../lib/session.svelte";
 
   let { children } = $props();
+
+  onMount(() => {
+    initSession();
+  });
 </script>
 
 <svelte:head>
