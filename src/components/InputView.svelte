@@ -1,8 +1,50 @@
 <script lang="ts">
   import Header from "./Header.svelte";
+  import AudioBars from "./AudioBars.svelte";
   import { session, start, togglePause, stop, pickFile, discard, download, formatDuration } from "../lib/session.svelte";
 
   let { onTranscribe }: { onTranscribe: (file: File) => void } = $props();
+
+  // Timern räknar bara aktiv tid: ackumuleras med performance.now(), setInterval
+  // uppdaterar bara visningen. Fryser vid paus, stannar vid stop, nollas vid discard.
+  let baseMs = 0;
+  let segmentStart: number | null = null;
+  let displayMs = $state(0);
+  let intervalId: ReturnType<typeof setInterval> | undefined;
+
+  function tick() {
+    if (segmentStart !== null) {
+      displayMs = baseMs + (performance.now() - segmentStart);
+    }
+  }
+
+  $effect(() => {
+    const phase = session.phase;
+    if (phase === "recording") {
+      if (segmentStart === null) segmentStart = performance.now();
+      if (intervalId === undefined) intervalId = setInterval(tick, 250);
+      return;
+    }
+
+    if (segmentStart !== null) {
+      baseMs += performance.now() - segmentStart;
+      segmentStart = null;
+    }
+    if (intervalId !== undefined) {
+      clearInterval(intervalId);
+      intervalId = undefined;
+    }
+    if (phase === "idle") {
+      baseMs = 0;
+      displayMs = 0;
+    }
+  });
+
+  $effect(() => {
+    return () => {
+      if (intervalId !== undefined) clearInterval(intervalId);
+    };
+  });
 </script>
 
 <!-- Läge 1: idle / recording / paused / ready -->
@@ -29,8 +71,8 @@
 
     <!-- Inspelning (WASAPI mic + loopback) -->
     <div class="recorder">
-      <canvas class="visualizer"></canvas>
-      <time class="timer">00:00:00</time>
+      <AudioBars />
+      <time class="timer">{formatDuration(displayMs)}</time>
       <div class="controls">
         <button
           type="button"
@@ -125,11 +167,6 @@
   .dropzone p,
   .dropzone small {
     margin: 0;
-  }
-
-  .visualizer {
-    width: 100%;
-    height: 80px;
   }
 
   .controls {
