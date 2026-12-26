@@ -1,9 +1,17 @@
 <script lang="ts">
   import Header from "./Header.svelte";
   import type { TranscriptAnalysis } from "../routes/api";
-  import { session, discard, download, formatDuration } from "../lib/session.svelte";
+  import {
+    session,
+    discard,
+    download,
+    formatDuration,
+  } from "../lib/session.svelte";
 
-  let { result, onNewTranscription }: { result: TranscriptAnalysis; onNewTranscription: () => void } = $props();
+  let {
+    result,
+    onNewTranscription,
+  }: { result: TranscriptAnalysis; onNewTranscription: () => void } = $props();
 
   async function newTranscription() {
     await discard();
@@ -61,11 +69,24 @@
         <span class="audio-meta">
           {session.audio.file.name} : {formatDuration(session.audio.durationMs)}
         </span>
-        <button type="button" disabled={session.busy} onclick={() => download()}>Ladda ner</button>
+        <button
+          type="button"
+          disabled={session.busy}
+          onclick={() => download()}
+        >
+          Ladda ner
+        </button>
       </div>
     {/if}
 
-    <button type="button" class="new" disabled={session.busy} onclick={newTranscription}>Ny transkribering</button>
+    <button
+      type="button"
+      class="new"
+      disabled={session.busy}
+      onclick={newTranscription}
+    >
+      Ny transkribering
+    </button>
   </footer>
 </main>
 
@@ -79,11 +100,6 @@
     margin: 0 auto;
     padding: 1.5rem 2rem;
     box-sizing: border-box;
-  }
-
-  .header {
-    display: flex;
-    align-items: center;
   }
 
   /* End result tar 2/3, Punkter + Åtgärder 1/3 */

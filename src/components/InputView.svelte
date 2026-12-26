@@ -1,7 +1,16 @@
 <script lang="ts">
   import Header from "./Header.svelte";
   import AudioBars from "./AudioBars.svelte";
-  import { session, start, togglePause, stop, pickFile, discard, download, formatDuration } from "../lib/session.svelte";
+  import {
+    session,
+    start,
+    togglePause,
+    stop,
+    pickFile,
+    discard,
+    download,
+    formatDuration,
+  } from "../lib/session.svelte";
 
   let { onTranscribe }: { onTranscribe: (file: File) => void } = $props();
 
@@ -83,14 +92,18 @@
         </button>
         <button
           type="button"
-          disabled={(session.phase !== "recording" && session.phase !== "paused") || session.busy}
+          disabled={(session.phase !== "recording" &&
+            session.phase !== "paused") ||
+            session.busy}
           onclick={() => togglePause()}
         >
           {session.phase === "paused" ? "Återuppta" : "Pausa"}
         </button>
         <button
           type="button"
-          disabled={(session.phase !== "recording" && session.phase !== "paused") || session.busy}
+          disabled={(session.phase !== "recording" &&
+            session.phase !== "paused") ||
+            session.busy}
           onclick={() => stop()}
         >
           Stop
@@ -102,12 +115,27 @@
   <!-- Visas i ready: ett ljud åt gången (inspelning ELLER uppladdning) -->
   {#if session.phase === "ready" && session.audio}
     <section class="audio-file">
-      <span class="audio-meta">{session.audio.file.name} : {formatDuration(session.audio.durationMs)}</span>
+      <span class="audio-meta">
+        {session.audio.file.name} : {formatDuration(session.audio.durationMs)}
+      </span>
       <div class="audio-actions">
         {#if session.audio.kind === "recording"}
-          <button type="button" disabled={session.busy} onclick={() => download()}>Ladda ner</button>
+          <button
+            type="button"
+            disabled={session.busy}
+            onclick={() => download()}
+          >
+            Ladda ner
+          </button>
         {/if}
-        <button type="button" aria-label="Ta bort ljud" disabled={session.busy} onclick={() => discard()}>✕</button>
+        <button
+          type="button"
+          aria-label="Ta bort ljud"
+          disabled={session.busy}
+          onclick={() => discard()}
+        >
+          ✕
+        </button>
       </div>
     </section>
   {/if}
@@ -136,11 +164,6 @@
     margin: 0 auto;
     padding: 1.5rem 2rem;
     box-sizing: border-box;
-  }
-
-  .header {
-    display: flex;
-    align-items: center;
   }
 
   /* Uppladdning och inspelning sida vid sida, bryts till kolumn på smal skärm */
